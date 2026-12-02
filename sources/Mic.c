@@ -1,32 +1,31 @@
 /**
- * @file Sensors.c
- * @brief High-level sensor driver for ADC-based sensors
+ * @file Mic.c
+ * @brief High-level microphone driver for ADC-based microphone
  * 
- * This file provides a simplified interface for reading analog sensors
- * using the ADC peripheral. It wraps the low-level ADC driver functions
+ * This file provides a simplified interface for reading analog data sent by a 
+ * microphone using the ADC peripheral. It wraps the low-level ADC driver functions
  * and provides mode selection for single or continuous conversions.
  *
- * @authors David Mijares, Ximena Cedillo, Xavier Clemente
  */
 
-#include "Sensor.h"
+#include "Mic.h"
 
 /**
- * @brief Initializes a sensor on a specific ADC channel
+ * @brief Initializes a microphone on a specific ADC channel
  * 
  * This function initializes the ADC peripheral and configures it
  * to read from the specified analog channel. Must be called before
  * any conversion can be performed.
  * 
- * @param channel The ADC channel number where the sensor is connected (0 to 18)
+ * @param channel The ADC channel number where the sensor is connected (0 to 16)
  * @return No return value
  * 
- * @note If channel is invalid (>18), function returns without configuration
+ * @note If channel is invalid (>16), function returns without configuration
  */
-void sensor_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode)
+void mic_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode)
 {
-    // Validate channel number (0-18 are valid, same as regular channels)
-    if(channel > 18)
+    // Validate channel number (0-16 are valid, same as regular channels)
+    if(channel > 16)
     {
         return;  // Invalid channel - exit without configuring
     }
@@ -57,10 +56,10 @@ void sensor_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode)
  * @not If channel is invalid (>18), function returns without starting conversion
  * @note For continuous mode, call adc_stopContinuousConversion() to stop
  */
-void sensor_startConversion(uint8_t channel, uint8_t conversion)
+void mic_startConversion(uint8_t channel, uint8_t conversion)
 {
     // Validate channel number (0-18 are valid, same as regular channels)
-    if(channel > 18)
+    if(channel > 16)
     {
         return;  // Invalid channel - exit without configuring
     }
@@ -92,7 +91,7 @@ void sensor_startConversion(uint8_t channel, uint8_t conversion)
  * @note This function will wait for conversion to complete if called before
  *       the conversion finishes (due to adc_readData() implementation)
  */
-uint32_t sensor_readValue(void)
+uint32_t mic_readValue(void)
 {
     // Read and return the result from the ADC data register
     return adc_readData(); 

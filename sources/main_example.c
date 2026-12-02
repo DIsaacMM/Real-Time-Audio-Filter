@@ -10,7 +10,7 @@
  */
 
 #include <stdint.h>
-#include "Sensor.h"
+#include "Mic.h"
 #include "serial.h"
 #include "Timer.h"
 
@@ -55,9 +55,9 @@ int main(void)
   
     
     
-    // ADC sensor
-    sensor_init(ADC_CHANNEL, ADC_GPIOx, ADC_PIN, ANALOG_MODE); // Initialize sensor (ADC) on the specified channel
-    sensor_startConversion(ADC_CHANNEL, CONTINUOUS_CONVERSION_MODE); // Start continuous conversions for real-time control
+    // ADC Microphone
+    mic_init(ADC_CHANNEL, ADC_GPIOx, ADC_PIN, ANALOG_MODE); // Initialize sensor (ADC) on the specified channel
+    mic_startConversion(ADC_CHANNEL, CONTINUOUS_CONVERSION_MODE); // Start continuous conversions for real-time control
 
     // Timer
     timer_init(TIMx); // Initialize Timer

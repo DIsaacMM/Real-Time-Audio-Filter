@@ -1,11 +1,10 @@
 /**
- * @file Sensor.h
- * @brief High-level sensor driver header file
+ * @file Mic.h
+ * @brief High-level microphone driver header file
  * 
  * This file contains function prototypes and type definitions for
- * simplified sensor reading using the ADC peripheral.
+ * simplified microphone reading using the ADC peripheral.
  *
- * @authors David Mijares, Ximena Cedillo, Xavier Clemente
  */
 
 #ifndef SENSOR_H
@@ -17,15 +16,15 @@
 
 
 /**
- * @brief Initializes a sensor on a specific ADC channel
+ * @brief Initializes a microphone on a specific ADC channel
  * 
  * This function initializes the ADC peripheral and configures it
  * to read from the specified analog channel.
  * 
- * @param channel The ADC channel number where the sensor is connected (0 to 18)
+ * @param channel The ADC channel number where the sensor is connected (0 to 16)
  * @return No return value
  */
-void sensor_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode);
+void mic_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode);
 
 /**
  * @brief Starts a conversion on a sensor with selectable mode
@@ -38,7 +37,7 @@ void sensor_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode);
  * @param conversion The conversion mode (0=Single, 1=Continuous)
  * @return No return value
  */
-void sensor_startConversion(uint8_t channel, uint8_t conversion);
+void mic_startConversion(uint8_t channel, uint8_t conversion);
 
 /**
  * @brief Reads the last converted value from the sensor
@@ -48,6 +47,6 @@ void sensor_startConversion(uint8_t channel, uint8_t conversion);
  * 
  * @return uint32_t The digital conversion result (0-4095 for 12-bit resolution)
  */
-uint32_t sensor_readValue();
+uint32_t mic_readValue();
 
 #endif /* SENSOR_H */

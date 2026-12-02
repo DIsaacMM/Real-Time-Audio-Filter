@@ -1,4 +1,4 @@
-#ifndef TIM_H  //If GPIO_H is not defined
+#ifndef TIM_H  //If TIM_H is not defined
 #define TIM_H  // define
 /**
  * @file TIM.h
@@ -7,7 +7,6 @@
  * This module provides functions to configure and use STM32 timers
  * for delays, frequency generation, and compare modes.
  *
- * @authors David Mijares, Ximena Cedillo, Xavier Clemente
  *
  */
 
@@ -15,33 +14,27 @@
 #include <stdint.h>
 #include "stm32f4xx.h" 
 
-#define TIMER_CLOCK_HZ 16000000 // 16 MHz
+#define TIMER_CLOCK_HZ 84000000 // 84 MHz
 
-typedef enum tim
+typedef enum general_purpose_tim
 {
-    TIM_1 = 0,
-    TIM_2 = 1,
-    TIM_3 = 2,
-    TIM_4 = 3,
-    TIM_5 = 4,
-    TIM_9 = 5,
-    TIM_10 = 6,
-    TIM_11 = 7,
-    TIM_SIZE = 8  
-} tim_t;
+    TIM_2 = 0,
+    TIM_3 = 1,
+    TIM_4 = 2,
+    TIM_5 = 3,
+
+    TIM_9 = 4,
+    TIM_10 = 5,
+    TIM_11 = 6,
+    TIM_12 = 7,
+    TIM_13 = 8,
+    TIM_14 = 9,
+    
+    TIM_SIZE = 10  
+} general_purpose_tim_t;
 
 extern TIM_TypeDef* TIM[TIM_SIZE];
 
-
-/**
- * @brief Initializes the timer pointer array
- * 
- * This function maps logical timer indices to actual hardware timer instances.
- * 
- * @return No return value
- */
-
-void tim_init();
 
 /**
  * @brief Enables the clock for a specific timer
@@ -53,7 +46,7 @@ void tim_init();
  * @return No return value
  */
 
-void tim_initTimer(tim_t t);
+void tim_initTimer(general_purpose_tim_t t);
 
 /**
  * @brief Configures a timer to generate a delay in milliseconds
@@ -61,12 +54,19 @@ void tim_initTimer(tim_t t);
  * This function sets the prescaler and auto-reload values to produce
  * a delay based on the specified time in milliseconds.
  * 
+ * The prescaler sets how many clock cycles make up one "tick" of the counter.
+ * 
+ * The auto-reload register sets the maximum value the counter 
+ * reaches before it resets to zero and generates an update event. 
+ * 
+ * f_event = timer_clock / ((PSC + 1) × (ARR + 1))
+ * 
  * @param t Timer index
  * @param time_ms Time in milliseconds
  * @return No return value
  */
 
-void tim_setTimerMs(tim_t t, uint32_t time_ms);
+void tim_setTimerMs(general_purpose_tim_t t, uint32_t time_ms);
 
 /**
  * @brief Configures a timer to generate a specific frequency
@@ -78,7 +78,7 @@ void tim_setTimerMs(tim_t t, uint32_t time_ms);
  * @param freq_hz Desired frequency in Hz
  * @return No return value
  */
-void tim_setTimerFreq(tim_t t, uint32_t freq_hz);
+void tim_setTimerFreq(general_purpose_tim_t t, uint32_t freq_hz);
 
 /**
  * @brief Enables the timer
@@ -89,7 +89,7 @@ void tim_setTimerFreq(tim_t t, uint32_t freq_hz);
  * @return No return value
  */
 
-void tim_enableTimer(tim_t t);
+void tim_enableTimer(general_purpose_tim_t t);
 
 /**
  * @brief Disables the timer
@@ -100,7 +100,7 @@ void tim_enableTimer(tim_t t);
  * @return No return value
  */
 
-void tim_disableTimer(tim_t t);
+void tim_disableTimer(general_purpose_tim_t t);
 
 /**
  * @brief Waits for the timer to overflow (blocking)
@@ -112,7 +112,7 @@ void tim_disableTimer(tim_t t);
  * @return No return value
  */
 
-void tim_waitTimer(tim_t t);
+void tim_waitTimer(general_purpose_tim_t t);
 
 /**
  * @brief Sets the compare value for a timer channel
@@ -125,7 +125,7 @@ void tim_waitTimer(tim_t t);
  * @return No return value
  */
 
-void tim_setTimerCompareChannelValue(tim_t t, uint8_t channel, uint16_t compare_value);
+void tim_setTimerCompareChannelValue(general_purpose_tim_t t, uint8_t channel, uint16_t compare_value);
 /**
  * @brief Configures the compare mode of a timer channel
  * 
@@ -137,7 +137,7 @@ void tim_setTimerCompareChannelValue(tim_t t, uint8_t channel, uint16_t compare_
  * @return No return value
  */
 
-void tim_setTimerCompareMode(tim_t t, uint8_t channel, uint8_t mode);
+void tim_setTimerCompareMode(general_purpose_tim_t t, uint8_t channel, uint8_t mode);
 /**
  * @brief Enables a timer compare channel
  * 
@@ -148,7 +148,7 @@ void tim_setTimerCompareMode(tim_t t, uint8_t channel, uint8_t mode);
  * @return No return value
  */
 
-void tim_enableTimerCompareChannel(tim_t t, uint8_t channel);
+void tim_enableTimerCompareChannel(general_purpose_tim_t t, uint8_t channel);
 
 /**
  * @brief Disables a timer compare channel
@@ -160,6 +160,6 @@ void tim_enableTimerCompareChannel(tim_t t, uint8_t channel);
  * @return No return value
  */
 
-void tim_disableTimerCompareChannel(tim_t t, uint8_t channel);
+void tim_disableTimerCompareChannel(general_purpose_tim_t t, uint8_t channel);
 
 #endif

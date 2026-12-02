@@ -28,15 +28,6 @@ typedef enum port
 
 extern GPIO_TypeDef* gpio[GPIOs_SIZE];
 
-/**
- * @brief Initializes the GPIO subsystem
- * 
- * This function shall configure all GPIO ports to a default state. 
- * 
- * @return No return value
- */
-
-void gpio_init(); 
 
  /**
  * @brief Initializes a specific GPIO port

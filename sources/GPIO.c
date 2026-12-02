@@ -10,26 +10,8 @@
  */
 #include "GPIO.h"
 
-GPIO_TypeDef* gpio[GPIOs_SIZE]; 
+GPIO_TypeDef* gpio[GPIOs_SIZE] = {GPIOA, GPIOB, GPIOC, GPIOD, GPIOE, GPIOH}; 
 
-/**
- * @brief Initializes the GPIO subsystem
- * 
- * This function shall configure all GPIO ports to a default state. 
- * 
- * @return No return value
- */
-
-void gpio_init()
-{
-    // Assign the gpio array positions to the STM32 GPIOs
-    gpio[0] = GPIOA;
-    gpio[1] = GPIOB;
-    gpio[2] = GPIOC;
-    gpio[3] = GPIOD;
-    gpio[4] = GPIOE;
-    gpio[5] = GPIOH;
-}
 
  /**
  * @brief Initializes a specific GPIO port
