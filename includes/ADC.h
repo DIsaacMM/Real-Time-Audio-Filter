@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 #include "stm32f4xx.h"
+#include "DMA.h"
 
 /**
  * @brief ADC index enumeration.
@@ -166,5 +167,18 @@ uint32_t adc_readData(adc_t a);
  */
 uint32_t adc_readInjectedChannelData(adc_t a);
 
+/**
+ * @brief Configures the ADC to use DMA for data transfer.
+ *
+ * Enables the DMA request and continuous DMA request bits in CR2, and
+ * configures the DMA stream to move data from the ADC data register (DR)
+ * to the given memory buffer.
+ *
+ * @param a      ADC index (adc1, adc2, adc3)
+ * @param buffer Pointer to the memory buffer where samples will be stored
+ * @param size   Number of samples in the buffer
+ * @return No return value
+ */
+void adc_configDMA(adc_t a, uint16_t *buffer, uint16_t size);
 
 #endif /* ADC_H */
