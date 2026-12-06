@@ -99,7 +99,7 @@ void tim_setTimerMs(general_purpose_tim_t t, uint32_t time_ms)
 
     uint32_t counter_limit = 0; 
   
-    if(t == TIM2 || t == TIM5)
+    if(t == TIM_2 || t == TIM_5)
     {
         /*
             If the TIM selected is TIM2 or TIM5  
@@ -171,7 +171,7 @@ void tim_setTimerFreq(general_purpose_tim_t t, uint32_t freq_hz)
         
     uint32_t counter_limit = 0; 
 
-    if(t == TIM2 || t == TIM5)
+    if(t == TIM_2 || t == TIM_5)
     {
         /*
             If the TIM selected is TIM2 or TIM5  
@@ -392,6 +392,9 @@ void tim_enableTimerCompareChannel(general_purpose_tim_t t, uint8_t channel)
     else if (t == TIM_9 || t == TIM_12) max_channels = 2;
     else max_channels = 1;   // TIM10,11,13,14
 
+    if (channel < 1 || channel > max_channels) return; 
+
+
     uint8_t shift = (channel - 1) * 4;
 
     TIM[t]->CCER |= (1 << shift);   // Enable channel output
@@ -417,6 +420,8 @@ void tim_disableTimerCompareChannel(general_purpose_tim_t t, uint8_t channel)
     if (t <= TIM_5) max_channels = 4;   // TIM2–TIM5
     else if (t == TIM_9 || t == TIM_12) max_channels = 2;
     else max_channels = 1;   // TIM10,11,13,14
+    if (channel < 1 || channel > max_channels) return; 
+
 
     uint8_t shift = (channel - 1) * 4;
 

@@ -33,8 +33,7 @@ void gpio_initPort(port_t p)
     {
         p = 7; 
     }
-    
-    gpio_init(); 
+
     
     // Enable the clock for the selected Port
     RCC->AHB1ENR |= (1UL << p);   

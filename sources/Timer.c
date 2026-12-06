@@ -27,10 +27,8 @@
  * @return No return value
  */
 
-void timer_init(tim_t t)
-{
-    tim_init(); 
-    
+void timer_init(general_purpose_tim_t t)
+{    
     // Configure timer for the desired delay
     tim_initTimer(t); 
 }
@@ -54,7 +52,7 @@ void timer_init(tim_t t)
  * 
  * @return No return value
  */
-void timer_delay_ms(tim_t t, uint16_t delay_ms)
+void timer_delay_ms(general_purpose_tim_t t, uint16_t delay_ms)
 {
     tim_setTimerMs(t, delay_ms); 
     
