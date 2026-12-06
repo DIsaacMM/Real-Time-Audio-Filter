@@ -188,7 +188,6 @@ void dma_start(dma_t d, uint8_t stream_idx)
     stream->CR |= DMA_SxCR_EN;
 }
 
-void dma_start(dma_t d, uint8_t stream_idx);
 
 /**
  * @brief Disables a DMA stream to stop the transfer.

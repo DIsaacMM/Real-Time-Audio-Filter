@@ -11,88 +11,94 @@
 #include "Mic.h"
 
 /**
- * @brief Initializes a microphone on a specific ADC channel
- * 
- * This function initializes the ADC peripheral and configures it
- * to read from the specified analog channel. Must be called before
- * any conversion can be performed.
- * 
- * @param channel The ADC channel number where the sensor is connected (0 to 16)
+ * @brief Initializes a microphone on a specific ADC channel.
+ *
+ * Initializes the selected ADC peripheral, configures the GPIO pin as
+ * analog input (MODER = 11), and sets the channel for regular conversions.
+ * DMA (if needed) must be configured separately with adc_configDMA().
+ *
+ * @param a       ADC index (adc1, adc2, adc3)
+ * @param channel ADC external channel number where the mic is connected (0 to 15)
+ * @param p       GPIO port of the analog pin
+ * @param pin     GPIO pin number
  * @return No return value
- * 
- * @note If channel is invalid (>16), function returns without configuration
+ *
+ * @note If channel is invalid (>15), the function returns without configuring.
  */
-void mic_init(uint8_t channel, port_t p, uint8_t pin, uint8_t mode)
+void mic_init(adc_t a, uint8_t channel, port_t p, uint8_t pin)
 {
-    // Validate channel number (0-16 are valid, same as regular channels)
-    if(channel > 16)
-    {
-        return;  // Invalid channel - exit without configuring
-    }
+    if (a >= ADC_SIZE) return;    // Validate ADC index
+    if (channel > 15) return;     // Validate external channel (0-15)
     
+    uint8_t mode = 3;             // GPIO pin to analog mode (MODER = 11)
+
     // Initialize ADC peripheral to default state
-    adc_init(); 
+    adc_init(a); 
 
     gpio_setPinMode(p, pin, mode);
 
-
     // Configure the specified channel for regular ADC conversions
-    adc_setChannel(channel); 
+    adc_setChannel(a, channel); 
 }
 
+
 /**
- * @brief Starts a conversion on a sensor with selectable mode
- * 
- * This function starts an ADC conversion on the specified channel.
- * The user can choose between single conversion (one reading) or
- * continuous conversion (repeated readings until stopped).
- * 
- * @param channel The ADC channel number to convert (0 to 18)
- * @param conversion The conversion mode:
- *        - 0: Single conversion (one reading, then stops)
- *        - 1: Continuous conversion (repeated readings until stopped)
+ * @brief Starts an ADC conversion on the microphone channel.
+ *
+ * Triggers a conversion on the selected ADC and channel. The user can
+ * choose between single conversion (one reading) or continuous conversion
+ * (repeated readings until stopped with adc_stopContinuousConversion).
+ *
+ * @param a          ADC index (adc1, adc2, adc3)
+ * @param channel    ADC external channel number to convert (0 to 15)
+ * @param conversion Conversion mode:
+ *                   - 0: Single conversion (one reading, then stops)
+ *                   - 1: Continuous conversion (repeated readings until stopped)
  * @return No return value
- * 
- * @not If channel is invalid (>18), function returns without starting conversion
- * @note For continuous mode, call adc_stopContinuousConversion() to stop
+ *
+ * @note If channel is invalid (>15), the function returns without starting.
+ * @note For continuous mode, call adc_stopContinuousConversion(a) to stop.
+ * @note This function is intended for manual/polling tests. For audio with
+ *       DMA, the ADC is triggered by a Timer instead.
  */
-void mic_startConversion(uint8_t channel, uint8_t conversion)
+void mic_startConversion(adc_t a, uint8_t channel, uint8_t conversion)
 {
-    // Validate channel number (0-18 are valid, same as regular channels)
-    if(channel > 16)
-    {
-        return;  // Invalid channel - exit without configuring
-    }
+    if (a >= ADC_SIZE) return;    // Validate ADC index
+    if (channel > 15) return;     // Validate external channel (0-15)
     
     // Select conversion mode based on 'conversion' parameter
     // conversion = 0: Single conversion (one-time reading)
     // conversion = 1: Continuous conversion (continuous readings)
     if(conversion == 0)
     {
-        adc_startSingleConversion();           // Start one conversion and stop
+        adc_startSingleConversion(a);           // Start one conversion and stop
     }
     else if(conversion == 1)
     {
-        adc_startContinuosConversion(channel); // Start continuous conversions
+        adc_startContinuousConversion(a, channel); // Start continuous conversions
     }
     // Note: If conversion is neither 0 nor 1, function does nothing
 }
 
 /**
- * @brief Reads the last converted value from the sensor
- * 
- * This function returns the digital value from the most recent
- * analog-to-digital conversion performed on the sensor.
- * For single conversion mode, this should be called after conversion completes.
- * For continuous mode, this returns the most recent value at any time.
- * 
- * @return uint32_t The digital conversion result (0-4095 for 12-bit resolution)
- * 
- * @note This function will wait for conversion to complete if called before
- *       the conversion finishes (due to adc_readData() implementation)
+ * @brief Reads the last converted value from the microphone.
+ *
+ * Returns the digital value from the most recent ADC conversion on the
+ * selected ADC. This function waits for the End Of Conversion (EOC) flag
+ * before reading the data register, so it blocks until the conversion
+ * completes.
+ *
+ * @param a ADC index (adc1, adc2, adc3)
+ * @return uint32_t The digital conversion result (0-4095 for 12-bit resolution),
+ *         or 0 if the ADC index is invalid.
+ *
+ * @note This function is intended for manual/polling tests. In the final
+ *       DMA-based audio path, samples are moved to memory automatically
+ *       and this function is not used.
  */
-uint32_t mic_readValue(void)
+uint32_t mic_readValue(adc_t a)
 {
+    if (a >= ADC_SIZE) return 0;    // Validate ADC index
     // Read and return the result from the ADC data register
-    return adc_readData(); 
+    return adc_readData(a); 
 }

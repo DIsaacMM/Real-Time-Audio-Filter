@@ -360,22 +360,51 @@ uint32_t adc_readInjectedChannelData(adc_t a)
  *
  * Enables the DMA request and continuous DMA request bits in CR2, and
  * configures the DMA stream to move data from the ADC data register (DR)
- * to the given memory buffer.
+ * to the given memory buffer. The DMA stream/channel is selected
+ * automatically based on the ADC index.
  *
  * @param a      ADC index (adc1, adc2, adc3)
  * @param buffer Pointer to the memory buffer where samples will be stored
  * @param size   Number of samples in the buffer
  * @return No return value
+ *
+ * @note ADC1 -> DMA2 Stream 0, Channel 0
+ *       ADC2 -> DMA2 Stream 2, Channel 1   
+ *       ADC3 -> DMA2 Stream 0, Channel 2
  */
 void adc_configDMA(adc_t a, uint16_t *buffer, uint16_t size)
 {
     if (a >= ADC_SIZE) return;   // Validate ADC index
 
-    // 1. Configure the DMA stream for this ADC.
-    //    ADC1 on STM32F407 uses DMA2, Stream 0, Channel 0.
-    //    Direction: peripheral -> memory, circular mode, memory increment,
-    //    16-bit data size, high priority.
-    dma_config_stream(DMA_2, 0, 0,
+    uint8_t stream;
+    uint8_t channel;
+
+    // Select the DMA stream and channel based on the ADC index.
+    switch (a)
+    {
+    case adc1:
+        stream  = 0;   // DMA2 Stream 0
+        channel = 0;   // Channel 0
+        break;
+
+    case adc2:
+        stream  = 2;   // DMA2 Stream 2
+        channel = 1;   // Channel 1
+        break;
+
+    case adc3:
+        stream  = 0;   // DMA2 Stream 0 (or Stream 1)
+        channel = 2;   // Channel 2
+        break;
+
+    default:
+        return;
+    }
+
+    // Configure the DMA stream for this ADC.
+    // Direction: peripheral -> memory, circular mode, memory increment,
+    // 16-bit data size, high priority.
+    dma_config_stream(DMA_2, stream, channel,
                       (uint32_t)&adc[a]->DR,   // Peripheral address (ADC data register)
                       (uint32_t)buffer,        // Memory address (sample buffer)
                       size,                    // Number of transfers
@@ -387,9 +416,9 @@ void adc_configDMA(adc_t a, uint16_t *buffer, uint16_t size)
                       1,                       // Memory size: 16-bit
                       2);                      // Priority: high
 
-    // 2. Enable DMA requests in the ADC.
-    //    DMA bit: allows the ADC to request DMA transfers.
-    //    DDS bit: keeps DMA requests enabled after each conversion,
-    //             so the stream runs continuously.
+    // Enable DMA requests in the ADC.
+    // DMA bit: allows the ADC to request DMA transfers.
+    // DDS bit: keeps DMA requests enabled after each conversion,
+    //          so the stream runs continuously.
     adc[a]->CR2 |= ADC_CR2_DMA | ADC_CR2_DDS;
 }

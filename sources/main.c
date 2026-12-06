@@ -15,6 +15,7 @@
 #define MICROPHONE_PIN 1
 
 // ADC Global Constants
+#define ADC     adc1
 #define ADC_CHANNEL 1
 #define ANALOG_MODE 3
 #define ADC_MAX_VALUE 4095                                  // Maximum ADC value for 12-bit resolution
@@ -31,9 +32,6 @@
 /**
  * @brief Main function - entry point of the program
  * 
- * This function initializes the ADC Microphone, timer, and serial interface.
- * It then continuously reads the potentiometer value and prints it
- * over UART with a 500ms delay.
  * 
  * @return int Always returns 0 (the infinite loop is never exited)
  */
