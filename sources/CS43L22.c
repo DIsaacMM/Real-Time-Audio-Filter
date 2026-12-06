@@ -2,7 +2,7 @@
 #include "CS43L22.h"
 
 // Función auxiliar para escribir un solo registro (escribe 1 byte de dato)
-static void cs43l22_writeReg(i2c_t i2c_idx, uint8_t reg, uint8_t data)
+void cs43l22_writeReg(i2c_t i2c_idx, uint8_t reg, uint8_t data)
 {
     i2c_writeRegDevice(i2c_idx, CS43L22_ADDR, reg, &data, 1);
 }
@@ -10,7 +10,14 @@ static void cs43l22_writeReg(i2c_t i2c_idx, uint8_t reg, uint8_t data)
 void cs43l22_init(i2c_t i2c_idx)
 {
     // 1. (Hardware) Asegurar que el pin de RESET esté en HIGH
-    // gpio_setPin(GPIO_D, 4, 1); // Ejemplo, depende de tu placa
+    gpio_setPinMode(D, 4, 1);  // PD4 - Reset del CS43L22
+
+        /* 2. Hardware reset sequence */
+    gpio_clearPin(D, 4);      /* RESET low */
+    timer_delay_ms(TIM_2, 1);   /* stabilization time */               /* minimum 1 us per datasheet; 1 ms is safe */
+
+    gpio_setPin(D, 4);      /* RESET high: wake up the codec */
+    timer_delay_ms(TIM_2, 50);   /* stabilization time */              /* wait for the chip to stabilize */
 
     // 2. Secuencia Mágica de inicialización (del datasheet)
     cs43l22_writeReg(i2c_idx, 0x00, 0x99);

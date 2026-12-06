@@ -326,3 +326,79 @@ void i2c_readDevice(i2c_t i, uint8_t device_address, uint8_t *data, uint32_t len
         data[j] = i2c[i]->DR;
     }
 }
+
+/**
+ * @brief Configures a GPIO pin as open-drain or push-pull (I2C helper).
+ *
+ * This function sets or clears the corresponding bit in the OTYPER
+ * register of the selected GPIO port. I2C requires open-drain pins.
+ *
+ * @param p GPIO port identifier
+ * @param pin Pin number (0 to 15)
+ * @param en 1 = open-drain, 0 = push-pull
+ * @return No return value
+ */
+void i2c_setOpenDrain(port_t p, uint8_t pin, uint8_t en)
+{
+    // If not within the range of the Micro's GPIOs, exit
+    if (p < 0 || p > 6)
+    {
+        return;
+    }
+
+    // If the pin exceeds the number of pins in GPIOx
+    if (pin > 15)
+    {
+        return;
+    }
+
+    if (en)
+    {
+        // Set the pin as open-drain
+        gpio[p]->OTYPER |= (1U << pin);
+    }
+    else
+    {
+        // Set the pin as push-pull
+        gpio[p]->OTYPER &= ~(1U << pin);
+    }
+}
+
+/**
+ * @brief Configures the output speed of a GPIO pin (I2C helper).
+ *
+ * This function sets the corresponding two bits in the OSPEEDR register
+ * of the selected GPIO port.
+ *
+ * @param p GPIO port identifier
+ * @param pin Pin number (0 to 15)
+ * @param speed Speed value (0 = low, 1 = medium, 2 = high, 3 = very high)
+ * @return No return value
+ */
+void i2c_setSpeed(port_t p, uint8_t pin, uint8_t speed)
+{
+    // If not within the range of the Micro's GPIOs, exit
+    if (p < 0 || p > 6)
+    {
+        return;
+    }
+
+    // If the pin exceeds the number of pins in GPIOx
+    if (pin > 15)
+    {
+        return;
+    }
+
+    // If speed exceeds the number of options in OSPEEDR
+    if (speed > 3)
+    {
+        return;
+    }
+
+    // First clear what is in the GPIOx OSPEEDR for this pin
+    gpio[p]->OSPEEDR &= ~(3U << (pin * 2));
+
+    // Assign the entered speed to the entered pin
+    // Pin is multiplied by two because each pin uses two bits in OSPEEDR
+    gpio[p]->OSPEEDR |= ((uint32_t)speed << (pin * 2));
+}

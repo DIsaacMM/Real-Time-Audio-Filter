@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 #include "stm32f4xx.h"   // For STM32F4 register definitions (I2C, RCC, etc.)
+#include "GPIO.h"
 
 /**
  * @def SLC_FREQ
@@ -94,6 +95,23 @@ void i2c_readRegDevice(i2c_t i, uint8_t device_address, uint8_t register_address
  * @param len              Number of bytes to read.
  */
 void i2c_readDevice(i2c_t i, uint8_t device_address, uint8_t *data, uint32_t len);
+
+/**
+ * @brief   Set a GPIO pin as open-drain.
+ * @param   port  GPIO port (A, B, C, ...).
+ * @param   pin   Pin number (0-15).
+ * @param   en    1 = open-drain, 0 = push-pull.
+ */
+
+void i2c_setOpenDrain(port_t port, uint8_t pin, uint8_t en); 
+
+/**
+ * @brief   Set the output speed of a GPIO pin.
+ * @param   port  GPIO port (A, B, C, ...).
+ * @param   pin   Pin number (0-15).
+ * @param   speed Speed value (0 = low, 1 = medium, 2 = high, 3 = very high).
+ */
+void i2c_setSpeed(port_t port, uint8_t pin, uint8_t speed); 
 
 
 #endif // I2C_H

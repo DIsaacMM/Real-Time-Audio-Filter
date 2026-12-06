@@ -28,7 +28,8 @@
  */
 
 void timer_init(general_purpose_tim_t t)
-{    
+{
+    
     // Configure timer for the desired delay
     tim_initTimer(t); 
 }
