@@ -64,62 +64,32 @@ void init_LEDS(void)
 
 int main(void)
 {
-    /* =======================================================
-     * 1. GPIO + LEDs
-     * ======================================================= */
+    /* 1. GPIO + LEDs */
     gpio_initPort(D);
     init_LEDS();
+    gpio_setPin(D, 13);   // Naranja ON: main started
 
-    /* Naranja ON: main started */
-    gpio_setPin(D, 13);
-
-    /* =======================================================
-     * 2. I2C GPIO pins + I2C peripheral
-     * ======================================================= */
-    jack_i2c_gpio_init();   /* PB6/PB9 AF4 + open-drain + speed */
-    i2c_init(i2c1);
-
-    /* Verde ON: I2C initialized */
-    gpio_setPin(D, 12);
-    gpio_clearPin(D, 13);   /* Naranja OFF */
-
-    /* =======================================================
-     * 3. Timer init (needed by cs43l22_init for delays)
-     * ======================================================= */
+    /* 2. Timer init (needed by jack_init/cs43l22 for delays) */
     timer_init(TIM_2);
 
-    /* =======================================================
-     * 4. CS43L22 init (includes HW reset + magic sequence)
-     * ======================================================= */
-    cs43l22_init(i2c1);
+    /* 3. Jack + codec init (I2C + CS43L22 + defaults) */
+    jack_init();          
 
-    /* Rojo ON: codec responded */
-    gpio_setPin(D, 14);
-    gpio_clearPin(D, 12);   /* Verde OFF */
+    /* Verde ON: jack ready */
+    gpio_setPin(D, 12);
+    gpio_clearPin(D, 13);
 
-    /* =======================================================
-     * 5. Apply Jack defaults (headphones + volume + unmute)
-     * ======================================================= */
-    jack_selectHeadphones();
-    jack_setVolume(224);
-    jack_unmute();
-
-    /* =======================================================
-     * 6. I2S + DMA
-     * ======================================================= */
+    /* 4. I2S + DMA */
     i2s_pll_init();
     i2s_init();
     generate_sine_wave();
     i2s_configDMA(audio_buffer, BUFFER_SIZE);
     i2s_startDMA();
 
-    /* Azul ON: everything ready, transmitting */
+    /* Azul ON: transmitting */
     gpio_setPin(D, 15);
-    gpio_clearPin(D, 14);   /* Rojo OFF */
+    gpio_clearPin(D, 12);
 
-    /* =======================================================
-     * 7. Main loop
-     * ======================================================= */
     while (1)
     {
         gpio_togglePin(D, 15);
@@ -129,3 +99,31 @@ int main(void)
 
 void _init(void) { }
 void _fini(void) { }
+
+
+
+
+
+
+
+// Prueba para el microfono
+
+// int main(void)
+// {
+//     gpio_initPort(D);
+//     init_LEDS();
+
+//     /* Micrófono en ADC1, canal 1 (PA1) */
+//     mic_init(adc1, 1, A, 1);          // ajusta port/pin según tu conexión
+
+//     while (1)
+//     {
+//         mic_startConversion(adc1, 1, 0);   // single conversion
+//         uint32_t raw = mic_readValue(adc1);
+
+//         /* En silencio debería rondar 2048; con ruido, oscilar */
+//         if (raw > 2500) gpio_setPin(D, 12);      // verde: sonido fuerte
+//         else            gpio_clearPin(D, 12);
+//     }
+// }
+

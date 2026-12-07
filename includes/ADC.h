@@ -181,4 +181,6 @@ uint32_t adc_readInjectedChannelData(adc_t a);
  */
 void adc_configDMA(adc_t a, uint16_t *buffer, uint16_t size);
 
+
+
 #endif /* ADC_H */

@@ -10,8 +10,13 @@
 #define MIC_H
 
 #include <stdint.h>
+#include <stdbool.h>
+#include <stdio.h>
 #include "ADC.h"
 #include "GPIO.h"
+#include "stm32f4xx.h"
+#include "DMA.h"
+#include "TIM.h"
 
 /**
  * @brief Initializes a microphone on a specific ADC channel.
@@ -67,5 +72,26 @@ void mic_startConversion(adc_t a, uint8_t channel, uint8_t conversion);
  *       and this function is not used.
  */
 uint32_t mic_readValue(adc_t a);
+
+void mic_initDMA(adc_t a, uint8_t channel, port_t p, uint8_t pin,
+                 uint16_t *buffer, uint16_t block_size);
+void mic_startDMA(adc_t a);
+
+/**
+ * @brief DMA2 Stream 0 interrupt handler for microphone capture.
+ *
+ * This ISR is triggered when the DMA finishes filling either half
+ * of the circular buffer. It only sets the corresponding software
+ * flag and clears the hardware interrupt flag. The actual audio
+ * processing must be done in the main loop.
+ */
+void DMA2_Stream0_IRQHandler(void);
+
+void mic_stopDMA(adc_t a);
+uint16_t* mic_getBuffer(void);
+uint16_t  mic_getBlockSize(void);
+bool      mic_isHalfReady(void);
+bool      mic_isFullReady(void);
+void      mic_clearFlags(void);
 
 #endif /* MIC_H */

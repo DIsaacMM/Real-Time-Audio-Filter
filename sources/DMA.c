@@ -214,3 +214,41 @@ void dma_stop(dma_t d, uint8_t stream_idx)
     // a request (or immediately if the stream was configured for M->M).
     stream->CR &= ~DMA_SxCR_EN;
 }
+
+/**
+ * @brief Enables HT and TC interrupts for a DMA stream.
+ *
+ * Sets the Half-Transfer (HTIE) and Transfer-Complete (TCIE) bits
+ * in the stream's Control Register (CR), and enables the
+ * corresponding IRQ line in the NVIC so the CPU can receive
+ * the interrupt requests.
+ *
+ * The IRQ number is derived from the DMA controller and stream
+ * index, taking advantage of the consecutive numbering of the
+ * DMA IRQ lines in the STM32F4 family.
+ *
+ * @param d          DMA controller index (DMA_1, DMA_2)
+ * @param stream_idx Stream number (0-7)
+ * @return No return value
+ *
+ * @note The user must implement the corresponding IRQ handler
+ *       (e.g. DMA2_Stream0_IRQHandler) to react to the
+ *       interrupts once they are enabled.
+ * @note Both bits are enabled at once. If only one is needed,
+ *       the caller should manipulate the CR register directly.
+ */
+void dma_enableInterrupts(dma_t d, uint8_t stream_idx)
+{
+    if (d >= DMA_SIZE || stream_idx > 7) return;
+
+    DMA_Stream_TypeDef *stream = dma_get_stream(d, stream_idx);
+    if (stream == 0) return;
+
+    stream->CR |= (1U << 4) | (1U << 2);   // TCIE | HTIE
+
+    IRQn_Type irq = (d == DMA_1)
+                  ? (IRQn_Type)(DMA1_Stream0_IRQn + stream_idx)
+                  : (IRQn_Type)(DMA2_Stream0_IRQn + stream_idx);
+    NVIC_EnableIRQ(irq);
+}
+
