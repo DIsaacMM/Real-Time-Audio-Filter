@@ -401,6 +401,10 @@ void adc_configDMA(adc_t a, uint16_t *buffer, uint16_t size)
         return;
     }
 
+    // Enable the DMA2 clock (ADC1/2/3 are all served by DMA2). Without it the
+    // stream registers ignore writes and the DMA never runs.
+    dma_init(DMA_2);
+
     // Configure the DMA stream for this ADC.
     // Direction: peripheral -> memory, circular mode, memory increment,
     // 16-bit data size, high priority.

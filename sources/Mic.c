@@ -157,7 +157,7 @@ void mic_initDMA(adc_t a, uint8_t channel, port_t p, uint8_t pin,
      *    EXTEN  = 01   (rising edge) -> bits 28-29
      */
     adc[a]->CR2 &= ~(15U << 24);
-    adc[a]->CR2 |=  (3U  << 24);
+    adc[a]->CR2 |=  (6U  << 24);   /* EXTSEL = 0110 = TIM2 TRGO (0011 seria TIM2 CC2) */
     adc[a]->CR2 &= ~(3U  << 28);
     adc[a]->CR2 |=  (1U  << 28);
 

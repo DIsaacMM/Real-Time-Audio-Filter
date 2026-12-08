@@ -18,6 +18,11 @@ $(SRC_DIR)/serial.c			\
 $(SRC_DIR)/TIM.c			\
 $(SRC_DIR)/Timer.c			\
 $(SRC_DIR)/Jack.c			\
+$(SRC_DIR)/fir.c			\
+$(SRC_DIR)/echo.c			\
+$(SRC_DIR)/reverb.c			\
+$(SRC_DIR)/audio_chain.c		\
+$(SRC_DIR)/audio_app.c		\
 $(SRC_DIR)/system_stm32f4xx.c
 
 

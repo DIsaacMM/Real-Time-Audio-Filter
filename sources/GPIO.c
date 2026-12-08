@@ -173,7 +173,7 @@ void gpio_togglePin(port_t p, uint8_t pin)
 uint8_t gpio_readPin(port_t p, uint8_t pin)
 {
     // If within the range of the Micro's GPIOs and pins, exit
-    if(0 < p && p < 6 && pin < 16)
+    if(p < GPIOs_SIZE && pin < 16)   /* A = 0 es valido (antes '0 < p' excluia el puerto A) */
     {
         // Check if the selected pin in IDR is 1
         if(gpio[p]->IDR & (1 << pin))

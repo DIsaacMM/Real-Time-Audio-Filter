@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include "I2C.h"
 #include "GPIO.h"
-#include "timer.h"
+#include "Timer.h"
 
 #define CS43L22_ADDR  0x4A // Dirección I2C de 7 bits
 

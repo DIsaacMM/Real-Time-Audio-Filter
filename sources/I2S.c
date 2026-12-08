@@ -105,8 +105,11 @@ void i2s_init(void)
     SPI3->I2SCFGR |= (0 << SPI_I2SCFGR_CHLEN_Pos);  // 16-bit channel
 
     // --- I2SPR Register (Prescalers and MCLK) ---
-    SPI3->I2SPR |= (6 << SPI_I2SPR_I2SDIV_Pos); // I2SDIV = 6
-    SPI3->I2SPR |= (0 << SPI_I2SPR_ODD_Pos);    // ODD = 0
+    // fs = I2SCLK / (256 * (2*I2SDIV + ODD)), con I2SCLK = 32 MHz (PLLI2S):
+    //   I2SDIV = 7, ODD = 1 -> 32e6 / (256 * 15) = 8333.33 Hz  (= 100 kHz del ADC / 12)
+    //   (con I2SDIV = 6, ODD = 0 daba 10416.67 Hz, no 48 kHz)
+    SPI3->I2SPR |= (7 << SPI_I2SPR_I2SDIV_Pos); // I2SDIV = 7
+    SPI3->I2SPR |= (1 << SPI_I2SPR_ODD_Pos);    // ODD = 1
     SPI3->I2SPR |= (1 << SPI_I2SPR_MCKOE_Pos);  // MCKOE = 1 (Enable MCLK output)
 
     // Enable I2S (I2SE = 1)
