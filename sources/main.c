@@ -1,33 +1,23 @@
 /**
  * @file main.c
- * @brief Mic -> (FIR) -> bloqueo DC -> eco/reverb -> jack, con medicion de carga de CPU.
+ * @brief Pipeline completo de audio en tiempo real con medición de carga de CPU y diagnóstico por LEDs.
+ * @details Ejecuta la cadena `Micrófono (ADC1/DMA2) -> FIR 2 etapas -> Bloqueo DC -> Eco/Reverb -> I2S3/DMA1 -> Jack`
+ *          operando íntegramente por sondeo (polling) de banderas DMA sin interrupciones.
  *
- * Boton azul de usuario (PA0): cambia de modo en ciclo
- *     0 SIN FIR   diezmado crudo (PICK), sin efectos
- *     1 BYPASS    FIR 21 + 61 taps (fir_fast.c), sin efectos
- *     2 ECO       FIR + eco
- *     3 REVERB    FIR + reverb
- *     4 ECO+REV   FIR + eco + reverb (en serie)
- *     y vuelve a 0.
- * El FIR, el eco y el reverb corren SIEMPRE (sus historiales se alimentan en todos los modos),
- * asi no hay clics ni transitorios al cambiar y la medicion de carga es la del peor caso.
+ *          **Modos de operación (Botón azul de usuario PA0):**
+ *          - `0` (`MODE_NOFIR`): Diezmado crudo (`PICK`), sin filtro FIR ni efectos.
+ *          - `1` (`MODE_BYPASS`): Filtro FIR de 21 + 61 taps, sin efectos.
+ *          - `2` (`MODE_ECHO`): Filtro FIR + eco.
+ *          - `3` (`MODE_REVERB`): Filtro FIR + reverberación.
+ *          - `4` (`MODE_ECHO_REV`): Filtro FIR + eco + reverberación en serie.
  *
- * Medicion de carga (contador de ciclos DWT->CYCCNT del Cortex-M4):
- *     Cada bloque del ADC son 240 muestras a 100 kHz = 2.4 ms = 38400 ciclos a 16 MHz.
- *     Variables globales para mirar en el depurador (Live Watch):
- *         g_cyc_last / g_cyc_max   ciclos del ultimo bloque / maximo
- *         g_load_pct / g_load_max  carga en % (100 = limite)
- *         g_underruns / g_overruns vaciados / desbordes del FIFO hacia el I2S
- *         g_mode                   modo actual (0..4)
+ *          **Indicadores LED (Puerto D):**
+ *          - Verde (`PD12`): Audio en ejecución; parpadea tantas veces como el número de modo (1..4) cada ~1.2 s.
+ *          - Naranja (`PD13`): Modo `0` (`SIN FIR`) activo o fase inicial de arranque.
+ *          - Rojo (`PD14`): Sobrecarga de CPU (procesamiento de bloque excedió 2.4 ms / 38,400 ciclos).
+ *          - Azul (`PD15`): Error de flujo (underrun/overrun en FIFO o falta de bloques del ADC).
  *
- * LEDs:
- *     verde   (PD12): audio corriendo. En modos 1..4 se apaga brevemente tantas veces como
- *                     el numero de modo (1 = una vez, 2 = dos, ...) cada ~1.2 s
- *     naranja (PD13): modo 0 (SIN FIR)
- *     rojo    (PD14): SOBRECARGA: un bloque tardo mas de 2.4 ms (~1 s encendido)
- *     azul    (PD15): FIFO vacio/lleno o el ADC no entrega bloques (~1 s encendido)
- *
- * El I2S se atiende por POLLING de banderas del DMA (sin interrupciones).
+ * @note Compilado con `-O2` para cumplir con el presupuesto de tiempo real a 16 MHz.
  */
 
 #pragma GCC optimize ("O2")      /* igual que audio_chain.c: a 16 MHz el FIR necesita -O2 */
@@ -46,70 +36,101 @@
 #include "fir.h"
 #include "echo.h"
 #include "reverb.h"
-#include "audio_chain.h"   /* parametros AUDIO_ECHO_* / AUDIO_REVERB_* */
-#include "fir_coefs.h"      /* FIR_FS_OUT_HZ */
-#include "audio_app.h"      /* solo para las macros AUDIO_ADC_* y AUDIO_I2S_FRAMES */
+#include "audio_chain.h"   /* parámetros AUDIO_ECHO_* / AUDIO_REVERB_* */
+#include "fir_coefs.h"     /* FIR_FS_OUT_HZ */
+#include "audio_app.h"     /* solo para las macros AUDIO_ADC_* y AUDIO_I2S_FRAMES */
 
+/** @def CPU_HZ
+ *  @brief Frecuencia de reloj del núcleo Cortex-M4 en Hz (16 MHz HSI). */
 #define CPU_HZ           16000000u
-#define BLOCK_CYCLES     ((CPU_HZ / AUDIO_ADC_FS_HZ) * AUDIO_ADC_BLOCK)   /* 160 * 240 = 38400 */
 
+/** @def BLOCK_CYCLES
+ *  @brief Presupuesto máximo de ciclos de reloj por bloque ADC (`160 * 240 = 38,400` ciclos = 2.4 ms). */
+#define BLOCK_CYCLES     ((CPU_HZ / AUDIO_ADC_FS_HZ) * AUDIO_ADC_BLOCK)
+
+/** @def OUT_GAIN
+ *  @brief Ganancia maestra por defecto de salida. */
 #define OUT_GAIN         AUDIO_DEFAULT_GAIN
 
-/* Modos (boton de usuario, en ciclo) */
-#define MODE_NOFIR       0u
-#define MODE_BYPASS      1u
-#define MODE_ECHO        2u
-#define MODE_REVERB      3u
-#define MODE_ECHO_REV    4u
-#define MODE_COUNT       5u
+/** @name Modos de procesamiento seleccionables con el botón de usuario
+ *  @{
+ */
+#define MODE_NOFIR       0u /**< Diezmado directo sin filtrado FIR ni efectos */
+#define MODE_BYPASS      1u /**< Filtrado FIR activo, sin efectos */
+#define MODE_ECHO        2u /**< Filtrado FIR + eco */
+#define MODE_REVERB      3u /**< Filtrado FIR + reverberación */
+#define MODE_ECHO_REV    4u /**< Filtrado FIR + eco y reverberación en serie */
+#define MODE_COUNT       5u /**< Cantidad total de modos en el ciclo */
+/** @} */
 
-/* Ganancia de compensacion por modo (igual que audio_chain.c) */
-#define MAKEUP_BYPASS       1.0f
-#define MAKEUP_ECHO         1.8f
-#define MAKEUP_REVERB       2.0f
-#define MAKEUP_ECHO_REVERB  3.0f
-#define LIM_KNEE         0.6f                /* limitador suave, igual que audio_chain.c */
+/** @name Ganancias de compensación y umbral de limitación
+ *  @{
+ */
+#define MAKEUP_BYPASS       1.0f /**< Compensación para modos sin efectos */
+#define MAKEUP_ECHO         1.8f /**< Compensación para modo eco */
+#define MAKEUP_REVERB       2.0f /**< Compensación para modo reverberación */
+#define MAKEUP_ECHO_REVERB  3.0f /**< Compensación para modo eco + reverberación */
+#define LIM_KNEE            0.6f /**< Umbral (rodilla) del limitador suave */
+/** @} */
 
-#define FIFO_SIZE        256u                /* potencia de 2 */
-#define FIFO_MASK        (FIFO_SIZE - 1u)
-#define PREFILL          96u
+/** @name Parámetros de buffers FIFO e I2S
+ *  @{
+ */
+#define FIFO_SIZE        256u                /**< Tamaño del buffer FIFO en muestras (potencia de 2) */
+#define FIFO_MASK        (FIFO_SIZE - 1u)    /**< Máscara circular del FIFO */
+#define PREFILL          96u                 /**< Nivel mínimo de prellenado antes de iniciar lectura I2S */
+#define I2S_FRAMES       AUDIO_I2S_FRAMES    /**< Total de tramas estéreo del buffer DMA de I2S */
+#define HALF_FRAMES      (I2S_FRAMES / 2u)   /**< Tramas estéreo por cada mitad del buffer ping-pong I2S */
+/** @} */
 
-#define I2S_FRAMES       AUDIO_I2S_FRAMES
-#define HALF_FRAMES      (I2S_FRAMES / 2u)
+/** @name Asignación de pines de LEDs en el Puerto D (STM32F4 Discovery)
+ *  @{
+ */
+#define LED_GREEN   12 /**< Pin PD12: LED verde */
+#define LED_ORANGE  13 /**< Pin PD13: LED naranja */
+#define LED_RED     14 /**< Pin PD14: LED rojo */
+#define LED_BLUE    15 /**< Pin PD15: LED azul */
+/** @} */
 
-#define LED_GREEN   12
-#define LED_ORANGE  13
-#define LED_RED     14
-#define LED_BLUE    15
+/** @def OUT_PER_BLOCK
+ *  @brief Número de muestras producidas a 8,333 Hz tras diezmar un bloque ADC (`240 / 12 = 20`). */
+#define OUT_PER_BLOCK    (AUDIO_ADC_BLOCK / 12u)
 
-static uint16_t s_adc_buf[2u * AUDIO_ADC_BLOCK];
-static int16_t  s_i2s_buf[2u * I2S_FRAMES];
+static uint16_t s_adc_buf[2u * AUDIO_ADC_BLOCK]; /**< Buffer circular ping-pong de captura ADC */
+static int16_t  s_i2s_buf[2u * I2S_FRAMES];      /**< Buffer circular estéreo de salida I2S */
 
-static int16_t  s_fifo[FIFO_SIZE];
-static uint32_t s_wr = 0u, s_rd = 0u;
-static uint8_t  s_prefilled = 0u;
+static int16_t  s_fifo[FIFO_SIZE];               /**< Almacenamiento del buffer circular FIFO */
+static uint32_t s_wr = 0u;                       /**< Índice acumulado de escritura en el FIFO */
+static uint32_t s_rd = 0u;                       /**< Índice acumulado de lectura en el FIFO */
+static uint8_t  s_prefilled = 0u;                /**< Bandera de prellenado inicial alcanzado */
 
-#define OUT_PER_BLOCK    (AUDIO_ADC_BLOCK / 12u)   /* 240 / 12 = 20 salidas a 8333 Hz por bloque */
-static float        s_fir_out[OUT_PER_BLOCK];
-static float        s_pick_out[OUT_PER_BLOCK];
+static float    s_fir_out[OUT_PER_BLOCK];        /**< Salidas diezmadas filtradas por el FIR */
+static float    s_pick_out[OUT_PER_BLOCK];       /**< Salidas diezmadas crudas (sin FIR) */
 
-static float    s_dc_x1 = 0.0f;
-static float    s_dc_y1 = 0.0f;
-static volatile uint8_t s_mode = MODE_NOFIR;
-static echo_t    s_echo;
-static reverb_t  s_reverb;
-static uint32_t  s_tick = 0u;
-static uint32_t s_err_hold  = 0u;
-static uint32_t s_ovld_hold = 0u;
+static float    s_dc_x1 = 0.0f;                  /**< Registro de entrada previa x[n-1] del filtro DC */
+static float    s_dc_y1 = 0.0f;                  /**< Registro de salida previa y[n-1] del filtro DC */
+static volatile uint8_t s_mode = MODE_NOFIR;     /**< Modo de procesamiento activo */
+static echo_t   s_echo;                          /**< Instancia del efecto de eco */
+static reverb_t s_reverb;                        /**< Instancia del efecto de reverberación */
+static uint32_t s_tick = 0u;                     /**< Contador de bloques ADC procesados (base de tiempo) */
+static uint32_t s_err_hold  = 0u;                /**< Temporizador de retención visual del LED azul */
+static uint32_t s_ovld_hold = 0u;                /**< Temporizador de retención visual del LED rojo */
 
-volatile uint32_t g_cyc_last  = 0u;
-volatile uint32_t g_cyc_max   = 0u;
-volatile uint32_t g_load_pct  = 0u;
-volatile uint32_t g_load_max  = 0u;
-volatile uint32_t g_underruns = 0u;
-volatile uint32_t g_overruns  = 0u;
-volatile uint32_t g_mode      = 0u;
+/** @name Variables globales de telemetría para inspección en tiempo real (Live Watch)
+ *  @{
+ */
+volatile uint32_t g_cyc_last  = 0u; /**< Ciclos de CPU empleados en el último bloque */
+volatile uint32_t g_cyc_max   = 0u; /**< Máximo histórico de ciclos empleados por bloque */
+volatile uint32_t g_load_pct  = 0u; /**< Porcentaje de carga de CPU del último bloque */
+volatile uint32_t g_load_max  = 0u; /**< Porcentaje máximo de carga de CPU registrado */
+volatile uint32_t g_underruns = 0u; /**< Contador de vaciados del FIFO */
+volatile uint32_t g_overruns  = 0u; /**< Contador de desbordamientos del FIFO */
+volatile uint32_t g_mode      = 0u; /**< Reflejo global del modo activo (0..4) */
+/** @} */
 
+/**
+ * @brief Configura TIM2 como generador de disparo TRGO para el muestreo del ADC.
+ */
 static void tim2_adc_trigger_init(void)
 {
     TIM2->CR1  = 0u;
@@ -122,6 +143,9 @@ static void tim2_adc_trigger_init(void)
     TIM2->SR   = 0u;
 }
 
+/**
+ * @brief Habilita el contador de ciclos `DWT->CYCCNT` del núcleo ARM Cortex-M4.
+ */
 static void cyccnt_init(void)
 {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -129,17 +153,28 @@ static void cyccnt_init(void)
     DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
+/**
+ * @brief Señaliza un error de flujo FIFO encendiendo el LED azul durante ~1 segundo.
+ */
 static void flag_error(void)
 {
     gpio_setPin(D, LED_BLUE);
     s_err_hold = 400u;                               /* ~1 s a 416 bloques/s */
 }
 
+/**
+ * @brief Devuelve el número de muestras almacenadas actualmente en el FIFO.
+ * @return Cantidad de muestras disponibles en el FIFO.
+ */
 static uint32_t fifo_count(void)
 {
     return (s_wr - s_rd) & 0xFFFFu;
 }
 
+/**
+ * @brief Inserta una muestra PCM en el FIFO o registra un overrun si está lleno.
+ * @param[in] v Muestra PCM de 16 bits con signo.
+ */
 static void fifo_push(int16_t v)
 {
     if (fifo_count() >= (FIFO_SIZE - 1u))
@@ -152,7 +187,11 @@ static void fifo_push(int16_t v)
     s_wr++;
 }
 
-/* Limitador suave: lineal hasta LIM_KNEE y despues comprime hacia 1.0 (igual que audio_chain.c) */
+/**
+ * @brief Compresor/limitador suave continuo en el umbral `LIM_KNEE`.
+ * @param[in] x Muestra normalizada de entrada.
+ * @return Muestra comprimida dentro de `(-1.0, 1.0)`.
+ */
 static float soft_limit(float x)
 {
     float a = (x < 0.0f) ? -x : x;
@@ -166,15 +205,19 @@ static float soft_limit(float x)
     return (x < 0.0f) ? -y : y;
 }
 
-/* Una muestra a 8333 Hz: bloqueo de DC -> eco -> reverb -> ganancia -> limitador -> FIFO */
+/**
+ * @brief Procesa una muestra a 8,333 Hz (bloqueo DC, efectos, ganancia, limitador y FIFO).
+ * @param[in] x    Muestra de entrada normalizada.
+ * @param[in] mode Modo de procesamiento activo (`0..4`).
+ */
 static void output_sample(float x, uint32_t mode)
 {
     float y = x - s_dc_x1 + 0.995f * s_dc_y1;        /* fc ~ 6.6 Hz */
     s_dc_x1 = x;
     s_dc_y1 = y;
 
-    /* Eco y reverb corren siempre para tener sus lineas de retardo al dia; el modo solo
-     * elige que salida se usa. El reverb recibe la salida del eco si el eco esta activo. */
+    /* Eco y reverb corren siempre para tener sus líneas de retardo al día; el modo solo
+     * elige qué salida se usa. El reverb recibe la salida del eco si el eco está activo. */
     uint32_t use_echo = (mode == MODE_ECHO) || (mode == MODE_ECHO_REV);
     uint32_t use_rev  = (mode == MODE_REVERB) || (mode == MODE_ECHO_REV);
 
@@ -195,7 +238,10 @@ static void output_sample(float x, uint32_t mode)
     fifo_push((int16_t)out);
 }
 
-/* Un bloque del ADC: FIR de 2 etapas (siempre se calcula) y salida segun el modo */
+/**
+ * @brief Ejecuta el filtrado FIR en bloques y procesa las muestras diezmadas según el modo.
+ * @param[in] blk Puntero al bloque de muestras crudas del ADC.
+ */
 static void process_block(const uint16_t *blk)
 {
     uint32_t n = firf_process_block(blk, AUDIO_ADC_BLOCK, s_fir_out, s_pick_out);
@@ -208,7 +254,13 @@ static void process_block(const uint16_t *blk)
     }
 }
 
-/* Procesa un bloque y mide cuantos ciclos tarda */
+/**
+ * @brief Envuelve `process_block()` midiendo ciclos de CPU mediante `DWT->CYCCNT`.
+ * @details Actualiza las métricas globales `g_cyc_*` y `g_load_*`. Si el tiempo excede
+ *          @ref BLOCK_CYCLES, enciende el LED rojo de sobrecarga durante ~1 segundo.
+ *
+ * @param[in] blk Puntero al bloque de muestras crudas del ADC.
+ */
 static void process_block_timed(const uint16_t *blk)
 {
     uint32_t t0 = DWT->CYCCNT;
@@ -227,6 +279,11 @@ static void process_block_timed(const uint16_t *blk)
     }
 }
 
+/**
+ * @brief Extrae tramas estéreo del FIFO para rellenar el buffer DMA de I2S.
+ * @param[out] dst    Buffer destino intercalado (`L, R`).
+ * @param[in]  frames Cantidad de tramas estéreo a extraer.
+ */
 static void pull_frames(int16_t *dst, uint32_t frames)
 {
     if ((s_prefilled == 0u) && (fifo_count() >= PREFILL))
@@ -257,7 +314,9 @@ static void pull_frames(int16_t *dst, uint32_t frames)
     }
 }
 
-/* Naranja = modo 0. Verde: en los modos 1..4 parpadea (apagon corto) tantas veces como el modo. */
+/**
+ * @brief Actualiza `g_mode` y el LED naranja según si el modo `0` (`SIN FIR`) está activo.
+ */
 static void show_mode(void)
 {
     uint32_t mode = s_mode;
@@ -266,6 +325,9 @@ static void show_mode(void)
     if (mode == MODE_NOFIR) { gpio_setPin(D, LED_ORANGE); } else { gpio_clearPin(D, LED_ORANGE); }
 }
 
+/**
+ * @brief Modula el parpadeo del LED verde para indicar visualmente el número de modo activo (`1..4`).
+ */
 static void blink_mode(void)
 {
     uint32_t mode  = s_mode;
@@ -279,11 +341,15 @@ static void blink_mode(void)
     if (off != 0u) { gpio_clearPin(D, LED_GREEN); } else { gpio_setPin(D, LED_GREEN); }
 }
 
+/**
+ * @brief Punto de entrada principal: inicializa periféricos y ejecuta el lazo de polling en tiempo real.
+ * @return Nunca retorna (bucle infinito).
+ */
 int main(void)
 {
     gpio_initPort(D);
     gpio_initPort(A);
-    gpio_setPinMode(A, 0, 0);                        /* boton azul de usuario */
+    gpio_setPinMode(A, 0, 0);                        /* botón azul de usuario */
     gpio_setPinMode(D, LED_GREEN, 1);
     gpio_setPinMode(D, LED_ORANGE, 1);
     gpio_setPinMode(D, LED_RED, 1);
@@ -299,7 +365,7 @@ int main(void)
     echo_init(&s_echo, FIR_FS_OUT_HZ, AUDIO_ECHO_DELAY_MS, AUDIO_ECHO_LEVEL, AUDIO_ECHO_FEEDBACK);
     reverb_init(&s_reverb, FIR_FS_OUT_HZ, AUDIO_REVERB_DELAY_MS, AUDIO_REVERB_G);
 
-    timer_init(TIM_2);                               /* retardos del codec */
+    timer_init(TIM_2);                               /* retardos del códec */
     jack_init();
     gpio_clearPin(D, LED_ORANGE);
     gpio_setPin(D, LED_GREEN);                       /* jack listo */
@@ -353,7 +419,7 @@ int main(void)
         {
             if ((got_block == 0u) && (++idle > 300000u))
             {
-                gpio_setPin(D, LED_BLUE);            /* el ADC nunca entrego un bloque */
+                gpio_setPin(D, LED_BLUE);            /* el ADC nunca entregó un bloque */
             }
             continue;
         }
@@ -379,7 +445,7 @@ int main(void)
             if (s_ovld_hold == 0u) { gpio_clearPin(D, LED_RED); }
         }
 
-        /* Boton con antirrebote (~8 bloques ADC = ~20 ms) */
+        /* Botón con antirrebote (~8 bloques ADC = ~20 ms) */
         uint8_t raw = gpio_readPin(A, 0);
         if (raw == btn_state)
         {
@@ -398,5 +464,8 @@ int main(void)
     }
 }
 
+/** @brief Stub requerido por el runtime C (`libc`) al enlazar sin biblioteca estándar completa. */
 void _init(void) { }
+
+/** @brief Stub requerido por el runtime C (`libc`) al enlazar sin biblioteca estándar completa. */
 void _fini(void) { }

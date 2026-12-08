@@ -1,25 +1,20 @@
 ﻿/**
  * @file main_tone_test.c
- * @brief Prueba de SALIDA con efectos: tono (beeps) -> eco / reverb -> I2S3 + DMA -> jack.
+ * @brief Prueba unitaria de salida de audio con generador de tonos (beeps) y efectos de eco/reverb.
+ * @details Aísla y valida exclusivamente la cadena de salida (`Síntesis DDS -> Eco/Reverb -> I2S3 + DMA1 -> Códec CS43L22 -> Jack`),
+ *          sin emplear ADC, filtro FIR ni interrupciones del NVIC (atención DMA por polling).
+ *          Genera un tono sinusoidal de 440 Hz durante 150 ms cada 1 segundo con envolvente trapezoidal
+ *          para apreciar claramente las colas de decaimiento del eco y la reverberación.
  *
- * No usa ADC, FIR ni TIM2 como trigger: solo valida I2S + CS43L22 + DMA + echo.c + reverb.c.
- * El tono suena como un "beep" corto cada 1 s para que se escuche la cola del eco y del reverb
- * (con un tono continuo los efectos no se notan).
+ *          **Compilación:** `make clean && make MAIN=main_tone_test && make flash MAIN=main_tone_test`
  *
- * Compilar:  make clean && make MAIN=main_tone_test && make flash MAIN=main_tone_test
+ *          **Modos (Botón azul PA0):** `BYPASS -> ECHO -> REVERB -> ECHO+REVERB`
  *
- * Boton azul de usuario (PA0): cambia de modo
- *     BYPASS -> ECHO -> REVERB -> ECHO+REVERB -> BYPASS ...
- *
- * LEDs en operacion normal:
- *     verde   (PD12): latido (parpadea ~1 vez por segundo si el lazo corre)
- *     naranja (PD13): eco activo
- *     rojo    (PD14): reverb activo
- *     azul    (PD15): ERROR: el lazo llego tarde y el DMA ya habia pasado a la otra mitad
- * Arranque: naranja = iniciando, verde = jack listo, luego empieza el audio.
- *
- * El DMA se atiende por POLLING de banderas (sin interrupciones), asi esta prueba no depende
- * del NVIC ni de DMA1_Stream5_IRQHandler.
+ *          **LEDs (Puerto D):**
+ *          - Verde (`PD12`): Latido de ejecución (~1 parpadeo/s).
+ *          - Naranja (`PD13`): Efecto de eco activo.
+ *          - Rojo (`PD14`): Efecto de reverberación activo.
+ *          - Azul (`PD15`): Subdesbordamiento / retraso en polling (se perdieron ambas mitades DMA).
  */
 
 #include <stdint.h>
@@ -34,55 +29,74 @@
 #include "echo.h"
 #include "reverb.h"
 
-/* --- Parametros de audio (deben coincidir con I2S.c: 32 MHz / (256*15) = 8333.33 Hz) --- */
-#define TONE_FS_HZ        8333u
-#define TONE_FREQ_HZ      440u
-#define TONE_AMPLITUDE    0.6f
-#define SINE_TABLE_SIZE   64u
+/** @name Parámetros de síntesis del tono de prueba (Fs = 8,333.33 Hz)
+ *  @{
+ */
+#define TONE_FS_HZ        8333u  /**< Frecuencia de muestreo I2S en Hz */
+#define TONE_FREQ_HZ      440u   /**< Frecuencia fundamental del tono (La4 = 440 Hz) */
+#define TONE_AMPLITUDE    0.6f   /**< Amplitud pico normalizada del tono */
+#define SINE_TABLE_SIZE   64u    /**< Resolución de la tabla de búsqueda (LUT) sinusoidal */
+/** @} */
 
-/* Beep: ON_SAMPLES encendido de cada PERIOD_SAMPLES (150 ms de cada 1 s) */
-#define BEEP_ON_SAMPLES   1250u
-#define BEEP_PERIOD       8333u
-#define BEEP_RAMP         40u            /* rampa de subida/bajada (~5 ms) contra clics */
+/** @name Parámetros de envolvente temporal del beep
+ *  @{
+ */
+#define BEEP_ON_SAMPLES   1250u  /**< Duración activa del tono en muestras (~150 ms) */
+#define BEEP_PERIOD       8333u  /**< Periodo total de repetición del beep en muestras (1.0 s) */
+#define BEEP_RAMP         40u    /**< Duración de rampa de ataque y liberación (~5 ms) para evitar clics */
+/** @} */
 
-/* --- Efectos (mismos valores que audio_chain.h) --- */
-#define ECHO_DELAY_MS     300u
-#define ECHO_LEVEL        0.5f
-#define ECHO_FEEDBACK     0.4f
-#define REVERB_DELAY_MS   35u
-#define REVERB_GAIN       0.65f
+/** @name Parámetros de configuración de eco y reverberación
+ *  @{
+ */
+#define ECHO_DELAY_MS     300u   /**< Retardo del eco en milisegundos */
+#define ECHO_LEVEL        0.5f   /**< Nivel de mezcla del eco */
+#define ECHO_FEEDBACK     0.4f   /**< Realimentación del eco */
+#define REVERB_DELAY_MS   35u    /**< Retardo del filtro peine de reverberación en ms */
+#define REVERB_GAIN       0.65f  /**< Ganancia de realimentación de la reverberación */
+/** @} */
 
-/* Ganancia de compensacion por modo (los efectos bajan el nivel con out_gain) */
-#define GAIN_BYPASS       1.0f
-#define GAIN_ECHO         1.8f
-#define GAIN_REVERB       2.0f
-#define GAIN_ECHO_REVERB  3.0f
+/** @name Ganancias de compensación por modo
+ *  @{
+ */
+#define GAIN_BYPASS       1.0f   /**< Ganancia en modo directo */
+#define GAIN_ECHO         1.8f   /**< Compensación en modo eco */
+#define GAIN_REVERB       2.0f   /**< Compensación en modo reverberación */
+#define GAIN_ECHO_REVERB  3.0f   /**< Compensación en modo eco + reverberación */
+/** @} */
 
-/* --- Buffer del DMA: 64 tramas estereo (L,R,L,R...) = 128 int16, circular --- */
-#define I2S_FRAMES        64u
-#define HALF_FRAMES       (I2S_FRAMES / 2u)
+/** @name Parámetros de buffer DMA y LEDs de diagnóstico
+ *  @{
+ */
+#define I2S_FRAMES        64u               /**< Total de tramas estéreo en el buffer DMA circular */
+#define HALF_FRAMES       (I2S_FRAMES / 2u) /**< Tramas por cada mitad del buffer ping-pong */
+#define LED_GREEN         12                /**< Pin PD12: LED verde */
+#define LED_ORANGE        13                /**< Pin PD13: LED naranja */
+#define LED_RED           14                /**< Pin PD14: LED rojo */
+#define LED_BLUE          15                /**< Pin PD15: LED azul */
+/** @} */
 
-#define LED_GREEN   12
-#define LED_ORANGE  13
-#define LED_RED     14
-#define LED_BLUE    15
-
+/**
+ * @enum tone_mode_t
+ * @brief Modos de enrutamiento de efectos codificados por bits (`bit 0 = eco`, `bit 1 = reverb`).
+ */
 typedef enum
 {
-    MODE_BYPASS = 0,
-    MODE_ECHO   = 1,
-    MODE_REVERB = 2,
-    MODE_BOTH   = 3
+    MODE_BYPASS = 0, /**< Sin efectos (señal directa) */
+    MODE_ECHO   = 1, /**< Solo eco activo */
+    MODE_REVERB = 2, /**< Solo reverberación activa */
+    MODE_BOTH   = 3  /**< Eco y reverberación en serie */
 } tone_mode_t;
 
-static int16_t   s_i2s_buf[2u * I2S_FRAMES];
-static echo_t    s_echo;
-static reverb_t  s_reverb;
-static tone_mode_t s_mode = MODE_BYPASS;
+static int16_t     s_i2s_buf[2u * I2S_FRAMES]; /**< Buffer circular estéreo para DMA1 Stream 5 */
+static echo_t      s_echo;                     /**< Instancia del procesador de eco */
+static reverb_t    s_reverb;                   /**< Instancia del procesador de reverberación */
+static tone_mode_t s_mode   = MODE_BYPASS;     /**< Modo de prueba activo */
 
-static uint32_t  s_phase  = 0u;          /* acumulador de fase 16.16 sobre la tabla */
-static uint32_t  s_sample = 0u;          /* posicion dentro del periodo del beep */
+static uint32_t    s_phase  = 0u;              /**< Acumulador de fase de punto fijo 16.16 para DDS */
+static uint32_t    s_sample = 0u;              /**< Contador de muestras dentro del periodo de 1 s */
 
+/** @brief Tabla de búsqueda (LUT) de un ciclo de onda senoidal codificada en 16 bits sin signo (offset 32768). */
 static const uint16_t sine_table[SINE_TABLE_SIZE] = {
     32768, 35990, 39160, 42248, 45225, 48064, 50740, 53228,
     55506, 57553, 59351, 60884, 62139, 63106, 63777, 64148,
@@ -94,6 +108,9 @@ static const uint16_t sine_table[SINE_TABLE_SIZE] = {
     16265, 18275, 20432, 22717, 25111, 27595, 30148, 32750
 };
 
+/**
+ * @brief Configura los 4 LEDs del Puerto D como salidas digitales y los apaga.
+ */
 static void leds_init(void)
 {
     gpio_setPinMode(D, LED_GREEN, 1);
@@ -106,13 +123,23 @@ static void leds_init(void)
     gpio_clearPin(D, LED_BLUE);
 }
 
+/**
+ * @brief Refleja el modo de efectos activo encendiendo los LEDs naranja (eco) y/o rojo (reverb).
+ * @param[in] m Modo activo (@ref tone_mode_t).
+ */
 static void leds_show_mode(tone_mode_t m)
 {
     if (((unsigned)m & 1u) != 0u) { gpio_setPin(D, LED_ORANGE); } else { gpio_clearPin(D, LED_ORANGE); }
     if (((unsigned)m & 2u) != 0u) { gpio_setPin(D, LED_RED); }    else { gpio_clearPin(D, LED_RED); }
 }
 
-/* Siguiente muestra del tono (-1..1) con envolvente de beep. */
+/**
+ * @brief Genera la siguiente muestra del tono sinusoidal pulsado (beep) mediante síntesis DDS.
+ * @details Aplica una ventana trapezoidal de subida y bajada de longitud @ref BEEP_RAMP
+ *          durante los primeros @ref BEEP_ON_SAMPLES y devuelve `0.0f` el resto del periodo.
+ *
+ * @return Muestra sintetizada en el rango `[-TONE_AMPLITUDE, +TONE_AMPLITUDE]`.
+ */
 static float tone_next(void)
 {
     const uint32_t step = (TONE_FREQ_HZ * SINE_TABLE_SIZE * 65536u) / TONE_FS_HZ;
@@ -148,7 +175,11 @@ static float tone_next(void)
     return s;
 }
 
-/* Llena 'frames' tramas estereo: tono -> efectos -> int16 (misma muestra en L y R). */
+/**
+ * @brief Sintetiza, procesa con efectos y escribe `frames` tramas estéreo en el buffer destino.
+ * @param[out] dst    Puntero al buffer destino intercalado (`L, R`).
+ * @param[in]  frames Cantidad de tramas estéreo a generar.
+ */
 static void fill_frames(int16_t *dst, uint32_t frames)
 {
     tone_mode_t mode = s_mode;
@@ -166,7 +197,7 @@ static void fill_frames(int16_t *dst, uint32_t frames)
     {
         float x = tone_next();
 
-        /* Las dos lineas de retardo corren siempre, asi estan al dia al cambiar de modo */
+        /* Las dos líneas de retardo corren siempre, así están al día al cambiar de modo */
         float e   = echo_process(&s_echo, x);
         float rin = (((unsigned)mode & 1u) != 0u) ? e : x;
         float r   = reverb_process(&s_reverb, rin);
@@ -183,16 +214,20 @@ static void fill_frames(int16_t *dst, uint32_t frames)
     }
 }
 
+/**
+ * @brief Punto de entrada de la prueba de tono: inicializa el códec CS43L22, I2S3 y DMA1.
+ * @return Nunca retorna (bucle infinito).
+ */
 int main(void)
 {
-    /* 1. GPIO + LEDs; PA0 (boton azul de usuario) como entrada */
+    /* 1. GPIO + LEDs; PA0 (botón azul de usuario) como entrada */
     gpio_initPort(D);
     gpio_initPort(A);
     gpio_setPinMode(A, 0, 0);
     leds_init();
-    gpio_setPin(D, LED_ORANGE);              /* Naranja: main arranco */
+    gpio_setPin(D, LED_ORANGE);              /* Naranja: main arrancó */
 
-    /* 2. Timer de retardos (lo usa el codec) y jack (I2C + CS43L22) */
+    /* 2. Timer de retardos (lo usa el códec) y jack (I2C + CS43L22) */
     timer_init(TIM_2);
     jack_init();
     gpio_clearPin(D, LED_ORANGE);
@@ -234,23 +269,23 @@ int main(void)
 
         if ((ht != 0u) && (tc != 0u))
         {
-            gpio_setPin(D, LED_BLUE);        /* llegamos tarde: se perdio una mitad */
+            gpio_setPin(D, LED_BLUE);        /* llegamos tarde: se perdió una mitad */
         }
 
         if (ht != 0u)
         {
             DMA1->HIFCR = DMA_HIFCR_CHTIF5;
-            fill_frames(&s_i2s_buf[0], HALF_FRAMES);          /* ya se transmitio la 1a mitad */
+            fill_frames(&s_i2s_buf[0], HALF_FRAMES);          /* ya se transmitió la 1a mitad */
             blocks++;
         }
         if (tc != 0u)
         {
             DMA1->HIFCR = DMA_HIFCR_CTCIF5;
-            fill_frames(&s_i2s_buf[2u * HALF_FRAMES], HALF_FRAMES);   /* ya se transmitio la 2a */
+            fill_frames(&s_i2s_buf[2u * HALF_FRAMES], HALF_FRAMES);   /* ya se transmitió la 2a */
             blocks++;
         }
 
-        /* Boton con antirrebote (~8 bloques = ~30 ms) */
+        /* Botón con antirrebote (~8 bloques = ~30 ms) */
         uint8_t raw = gpio_readPin(A, 0);
         if (raw == btn_state)
         {
@@ -275,5 +310,8 @@ int main(void)
     }
 }
 
+/** @brief Stub requerido por el runtime C (`libc`) al enlazar sin biblioteca estándar completa. */
 void _init(void) { }
+
+/** @brief Stub requerido por el runtime C (`libc`) al enlazar sin biblioteca estándar completa. */
 void _fini(void) { }

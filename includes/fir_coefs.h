@@ -1,14 +1,30 @@
-/* Generado por fir_design.py - NO editar a mano */
+/**
+ * @file fir_coefs.h
+ * @brief Coeficientes y parámetros de diseño para el filtro FIR antisolapamiento de 2 etapas.
+ * @details Archivo autogenerado mediante `fir_design.py`. Define las frecuencias de muestreo
+ *          de entrada/salida, el orden y factor de diezmado de cada etapa, así como los arreglos
+ *          de coeficientes en punto flotante de precisión simple.
+ * @warning **NO editar este archivo manualmente.** Cualquier cambio en las especificaciones del
+ *          filtro debe regenerarse desde el script de diseño para preservar la simetría de fase lineal.
+ */
+
 #ifndef FIR_COEFS_H
 #define FIR_COEFS_H
 
-#define FIR_FS_IN_HZ   100000u
-#define FIR_FS_OUT_HZ  8333u   /* usar este valor en reverb_init / echo_init */
-#define FIR1_TAPS      21u
-#define FIR1_M         4u
-#define FIR2_TAPS      61u
-#define FIR2_M         3u
+/** @name Parámetros de muestreo y arquitectura multietapa
+ *  @{
+ */
+#define FIR_FS_IN_HZ   100000u  /**< Frecuencia de muestreo de entrada al filtro (Hz) */
+#define FIR_FS_OUT_HZ  8333u    /**< Frecuencia de muestreo resultante tras diezmado (usar en echo/reverb) */
+#define FIR1_TAPS      21u      /**< Número de coeficientes (taps) de la etapa 1 */
+#define FIR1_M         4u       /**< Factor de diezmado de la etapa 1 (`100 kHz -> 25 kHz`) */
+#define FIR2_TAPS      61u      /**< Número de coeficientes (taps) de la etapa 2 */
+#define FIR2_M         3u       /**< Factor de diezmado de la etapa 2 (`25 kHz -> 8,333.33 Hz`) */
+/** @} */
 
+/**
+ * @brief Coeficientes simétricos de fase lineal (Tipo I) de la etapa 1 (`21 taps`, `M = 4`).
+ */
 static const float fir1_coef[21] =
 {
     6.493165253e-04f, 1.633088969e-03f, -1.339758399e-18f, -7.655459510e-03f,
@@ -19,6 +35,9 @@ static const float fir1_coef[21] =
     6.493165253e-04f,
 };
 
+/**
+ * @brief Coeficientes simétricos de fase lineal (Tipo I) de la etapa 2 (`61 taps`, `M = 3`).
+ */
 static const float fir2_coef[61] =
 {
     1.272551139e-18f, -3.094996167e-04f, -4.672890272e-04f, -4.620561364e-18f,
@@ -39,4 +58,4 @@ static const float fir2_coef[61] =
     1.272551139e-18f,
 };
 
-#endif
+#endif /* FIR_COEFS_H */
